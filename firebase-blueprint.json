@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "UserDirectory": {
+      "title": "UserDirectory",
+      "description": "Direktori peran dan penugasan proyek pengguna tanpa PII sensitif.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "finance_admin", "general_manager", "project_manager", "field_officer"]
+        },
+        "assignedProjectIds": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "assignedProjectIds", "active", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Data PII terisolasi milik pengguna (email, nomor telepon, kode pegawai, status MFA).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "employeeCode": { "type": "string", "maxLength": 40 },
+        "mfaEnabled": { "type": "boolean" },
+        "lastDeviceId": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "mfaEnabled", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Master proyek konstruksi PT Alas Putra dengan pembukuan terpisah terhubung kas pusat.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "clientAgency": { "type": "string", "maxLength": 160 },
+        "contractNumber": { "type": "string", "maxLength": 80 },
+        "contractValue": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "projectManagerUid": { "type": "string", "maxLength": 128 },
+        "projectManagerName": { "type": "string", "maxLength": 100 },
+        "budgetTotal": { "type": "number" },
+        "accountCode": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["aktif", "persiapan", "ditutup"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "name",
+        "location",
+        "clientAgency",
+        "contractNumber",
+        "budgetTotal",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectBudget": {
+      "title": "ProjectBudget",
+      "description": "Rincian anggaran awal dan anggaran perubahan per kategori pekerjaan proyek.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryCode": { "type": "string", "maxLength": 32 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "initialBudget": { "type": "number" },
+        "revisedBudget": { "type": "number" },
+        "revisionReason": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "categoryCode", "categoryName", "initialBudget", "revisedBudget", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Transaksi pengeluaran lapangan dengan bukti kamera, hash SHA-256, koordinat GPS, dan matriks persetujuan.",
+      "type": "object",
+      "properties": {
+        "txNumber": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "clientSubmissionId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "maxLength": 160 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "txType": { "type": "string", "enum": ["pengeluaran_proyek", "pengajuan_pembelian", "pengembalian_dana"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "vendorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "vendorPhone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "invoiceDate": { "type": "string", "maxLength": 32 },
+        "description": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "qty": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["tunai_kas_proyek", "transfer_proyek"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "stampVerified": { "type": "boolean" },
+        "receiptHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "photoCount": { "type": "number" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "gpsAccuracy": { "type": "number" },
+        "gpsExceptionReason": { "type": "string", "maxLength": 300 },
+        "requiredApprovalLevel": { "type": "string", "enum": ["finance_verification_only", "pm", "pm_then_gm"] },
+        "status": {
+          "type": "string",
+          "enum": ["terkirim", "menunggu_persetujuan_pm", "menunggu_persetujuan_gm", "disetujui", "ditolak", "diverifikasi", "dibukukan"]
+        },
+        "proofStatus": { "type": "string", "enum": ["menunggu", "valid", "tidak_valid", "perlu_klarifikasi"] },
+        "pmApprovedByUid": { "type": "string", "maxLength": 128 },
+        "gmApprovedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "decisionNotes": { "type": "string", "maxLength": 400 },
+        "suspiciousFlag": { "type": "string", "maxLength": 80 },
+        "overBudget": { "type": "boolean" },
+        "deviceId": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "txNumber",
+        "clientSubmissionId",
+        "projectId",
+        "projectName",
+        "createdByUid",
+        "createdByName",
+        "txType",
+        "category",
+        "vendorName",
+        "vendorPhone",
+        "invoiceNumber",
+        "invoiceDate",
+        "description",
+        "qty",
+        "unit",
+        "unitPrice",
+        "totalAmount",
+        "paymentMethod",
+        "stampVerified",
+        "receiptHash",
+        "photoCount",
+        "requiredApprovalLevel",
+        "status",
+        "proofStatus",
+        "overBudget",
+        "deviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionAttachment": {
+      "title": "TransactionAttachment",
+      "description": "Arsip foto kamera faktur/kuitansi dan barang dengan hash SHA-256 tidak dapat diubah.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["faktur", "barang"] },
+        "pageNumber": { "type": "number" },
+        "sha256Hash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 350000 },
+        "qualityScore": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "projectId", "createdByUid", "kind", "pageNumber", "sha256Hash", "dataUrl", "qualityScore", "createdAt"]
+    },
+    "CashTransfer": {
+      "title": "CashTransfer",
+      "description": "Perpindahan dana Kas Pusat, penyaluran ke proyek, pengembalian dana, atau saldo awal resmi.",
+      "type": "object",
+      "properties": {
+        "refNumber": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "transferType": {
+          "type": "string",
+          "enum": ["saldo_awal_pusat", "penerimaan_kas_pusat", "penyaluran_ke_proyek", "pengembalian_dari_proyek", "pemindahan_antar_rekening"]
+        },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "sourceAccount": { "type": "string", "maxLength": 80 },
+        "targetAccount": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "documentRef": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refNumber", "transferType", "amount", "sourceAccount", "targetAccount", "description", "documentRef", "createdByUid", "createdByName", "createdAt"]
+    },
+    "CorrectionRequest": {
+      "title": "CorrectionRequest",
+      "description": "Permintaan jurnal koreksi atau pembalik untuk transaksi yang telah dibukukan tanpa menghapus data asli.",
+      "type": "object",
+      "properties": {
+        "originalTxId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalTxNumber": { "type": "string", "maxLength": 40 },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adjustmentAmount": { "type": "number" },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "supportingDocRef": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["menunggu_persetujuan", "disetujui_dibukukan", "ditolak"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["originalTxId", "originalTxNumber", "projectId", "adjustmentAmount", "reason", "supportingDocRef", "requestedByUid", "requestedByName", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Jejak audit permanen (append-only) seluruh aktivitas sistem, persetujuan, dan konfigurasi.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 50 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "beforeSummary": { "type": "string", "maxLength": 400 },
+        "afterSummary": { "type": "string", "maxLength": 400 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "deviceId": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "entityType", "entityId", "deviceId", "createdAt"]
+    },
+    "ExpenseCategory": {
+      "title": "ExpenseCategory",
+      "description": "Master kategori pengeluaran yang dikelola Super Administrator.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "accountCode": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "accountCode", "active", "updatedByUid", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notifikasi tertuju ke pejabat atau petugas terkait transaksi dan persetujuan.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 360 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "entityType": { "type": "string", "maxLength": 50 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "title", "message", "severity", "entityType", "entityId", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectory" },
+      "description": "Direktori peran dan proyek pengguna (tanpa PII)."
+    },
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "PII pengguna terisolasi hanya untuk pemilik akun atau Super Admin."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Master proyek PT Alas Putra (hanya dikelola Super Admin)."
+    },
+    "/projects/{projectId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/ProjectBudget" },
+      "description": "Anggaran per kategori pekerjaan untuk masing-masing proyek."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Transaksi proyek terpusat dengan bukti foto & GPS, immutable setelah dibukukan."
+    },
+    "/transactions/{txId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/TransactionAttachment" },
+      "description": "Lampiran foto kamera faktur/barang tidak dapat diubah atau dihapus."
+    },
+    "/cashTransfers/{transferId}": {
+      "schema": { "$ref": "#/entities/CashTransfer" },
+      "description": "Catatan kas pusat, penyaluran dana proyek, dan pengembalian dana (immutable)."
+    },
+    "/correctionRequests/{correctionId}": {
+      "schema": { "$ref": "#/entities/CorrectionRequest" },
+      "description": "Permintaan jurnal koreksi/pembalik resmi untuk transaksi dibukukan."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Audit trail append-only yang tidak dapat diubah atau dihapus oleh siapa pun."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ExpenseCategory" },
+      "description": "Daftar kategori pengeluaran resmi perusahaan."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Notifikasi tertuju kepada pengguna tertentu."
+    }
+  }
+}

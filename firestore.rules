@@ -1,0 +1,533 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPER PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'vennyirfandi@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() ||
+        (isEmailVerified() && hasUserDoc() && currentUserDoc().active == true && currentUserDoc().role == 'super_admin');
+    }
+
+    function isFinanceAdmin() {
+      return isEmailVerified() && hasUserDoc() && currentUserDoc().active == true && currentUserDoc().role == 'finance_admin';
+    }
+
+    function isGeneralManager() {
+      return isEmailVerified() && hasUserDoc() && currentUserDoc().active == true && currentUserDoc().role == 'general_manager';
+    }
+
+    function isProjectManager() {
+      return isEmailVerified() && hasUserDoc() && currentUserDoc().active == true && currentUserDoc().role == 'project_manager';
+    }
+
+    function isHQStaff() {
+      return isSuperAdmin() || isFinanceAdmin() || isGeneralManager();
+    }
+
+    function isAssignedToProject(projectId) {
+      return hasUserDoc() &&
+        currentUserDoc().active == true &&
+        currentUserDoc().assignedProjectIds is list &&
+        currentUserDoc().assignedProjectIds.size() <= 50 &&
+        projectId in currentUserDoc().assignedProjectIds;
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+
+    function isValidUserDirectory(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'assignedProjectIds', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'assignedProjectIds', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.role in ['super_admin', 'finance_admin', 'general_manager', 'project_manager', 'field_officer'] &&
+        data.assignedProjectIds is list && data.assignedProjectIds.size() <= 50 &&
+        (data.assignedProjectIds.size() == 0 || data.assignedProjectIds[0] is string) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'mfaEnabled', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'employeeCode', 'mfaEnabled', 'lastDeviceId', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('employeeCode' in data) || (data.employeeCode is string && data.employeeCode.size() <= 40)) &&
+        data.mfaEnabled is bool &&
+        (!('lastDeviceId' in data) || (data.lastDeviceId is string && data.lastDeviceId.size() <= 100)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+        'code', 'name', 'location', 'clientAgency', 'contractNumber',
+        'budgetTotal', 'status', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'code', 'name', 'location', 'clientAgency', 'contractNumber', 'contractValue',
+          'startDate', 'endDate', 'projectManagerUid', 'projectManagerName',
+          'budgetTotal', 'accountCode', 'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 3 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 160 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 160 &&
+        data.clientAgency is string && data.clientAgency.size() <= 160 &&
+        data.contractNumber is string && data.contractNumber.size() <= 80 &&
+        (!('contractValue' in data) || (data.contractValue is number && data.contractValue >= 0)) &&
+        (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 32)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32)) &&
+        (!('projectManagerUid' in data) || (data.projectManagerUid is string && data.projectManagerUid.size() <= 128)) &&
+        (!('projectManagerName' in data) || (data.projectManagerName is string && data.projectManagerName.size() <= 100)) &&
+        data.budgetTotal is number && data.budgetTotal >= 0 &&
+        (!('accountCode' in data) || (data.accountCode is string && data.accountCode.size() <= 32)) &&
+        data.status in ['aktif', 'persiapan', 'ditutup'] &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectBudget(data) {
+      return data.keys().hasAll(['projectId', 'categoryCode', 'categoryName', 'initialBudget', 'revisedBudget', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['projectId', 'categoryCode', 'categoryName', 'initialBudget', 'revisedBudget', 'revisionReason', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.projectId) &&
+        data.categoryCode is string && data.categoryCode.size() >= 1 && data.categoryCode.size() <= 32 &&
+        data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
+        data.initialBudget is number && data.initialBudget >= 0 &&
+        data.revisedBudget is number && data.revisedBudget >= 0 &&
+        (!('revisionReason' in data) || (data.revisionReason is string && data.revisionReason.size() <= 300)) &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function expectedApprovalLevel(amount) {
+      return amount > 10000000 ? 'pm_then_gm' : (amount > 5000000 ? 'pm' : 'finance_verification_only');
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+        'txNumber', 'clientSubmissionId', 'projectId', 'projectName', 'createdByUid', 'createdByName',
+        'txType', 'category', 'vendorName', 'vendorPhone', 'invoiceNumber', 'invoiceDate',
+        'description', 'qty', 'unit', 'unitPrice', 'totalAmount', 'paymentMethod',
+        'stampVerified', 'receiptHash', 'photoCount', 'requiredApprovalLevel',
+        'status', 'proofStatus', 'overBudget', 'deviceId', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'txNumber', 'clientSubmissionId', 'projectId', 'projectName', 'createdByUid', 'createdByName',
+          'txType', 'category', 'vendorName', 'vendorPhone', 'invoiceNumber', 'invoiceDate',
+          'description', 'qty', 'unit', 'unitPrice', 'totalAmount', 'paymentMethod', 'notes',
+          'stampVerified', 'receiptHash', 'photoCount', 'gpsLat', 'gpsLng', 'gpsAccuracy', 'gpsExceptionReason',
+          'requiredApprovalLevel', 'status', 'proofStatus', 'pmApprovedByUid', 'gmApprovedByUid',
+          'verifiedByUid', 'decisionNotes', 'suspiciousFlag', 'overBudget', 'deviceId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.txNumber is string && data.txNumber.size() >= 5 && data.txNumber.size() <= 40 && data.txNumber.matches('^[A-Z0-9\\-]+$') &&
+        isValidId(data.clientSubmissionId) &&
+        isValidId(data.projectId) &&
+        data.projectName is string && data.projectName.size() >= 2 && data.projectName.size() <= 160 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 100 &&
+        data.txType in ['pengeluaran_proyek', 'pengajuan_pembelian', 'pengembalian_dana'] &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 120 &&
+        data.vendorPhone is string && data.vendorPhone.size() >= 6 && data.vendorPhone.size() <= 30 &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64 &&
+        data.invoiceDate is string && data.invoiceDate.size() >= 8 && data.invoiceDate.size() <= 32 &&
+        data.description is string && data.description.size() >= 3 && data.description.size() <= 400 &&
+        data.qty is number && data.qty > 0 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32 &&
+        data.unitPrice is number && data.unitPrice > 0 &&
+        data.totalAmount is number && data.totalAmount > 0 &&
+        (data.totalAmount - (data.qty * data.unitPrice)) >= -1 &&
+        (data.totalAmount - (data.qty * data.unitPrice)) <= 1 &&
+        data.paymentMethod in ['tunai_kas_proyek', 'transfer_proyek'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        data.stampVerified == true &&
+        data.receiptHash is string && data.receiptHash.size() >= 16 && data.receiptHash.size() <= 128 &&
+        data.photoCount is number && data.photoCount >= 1 && data.photoCount <= 10 &&
+        (
+          (('gpsLat' in data) && ('gpsLng' in data) && data.gpsLat is number && data.gpsLng is number) ||
+          (('gpsExceptionReason' in data) && data.gpsExceptionReason is string && data.gpsExceptionReason.size() >= 10 && data.gpsExceptionReason.size() <= 300)
+        ) &&
+        (!('gpsAccuracy' in data) || (data.gpsAccuracy is number && data.gpsAccuracy >= 0)) &&
+        (!('gpsExceptionReason' in data) || (data.gpsExceptionReason is string && data.gpsExceptionReason.size() <= 300)) &&
+        data.requiredApprovalLevel == expectedApprovalLevel(data.totalAmount) &&
+        data.status in ['terkirim', 'menunggu_persetujuan_pm', 'menunggu_persetujuan_gm', 'disetujui', 'ditolak', 'diverifikasi', 'dibukukan'] &&
+        data.proofStatus in ['menunggu', 'valid', 'tidak_valid', 'perlu_klarifikasi'] &&
+        (!('pmApprovedByUid' in data) || (data.pmApprovedByUid is string && data.pmApprovedByUid.size() <= 128)) &&
+        (!('gmApprovedByUid' in data) || (data.gmApprovedByUid is string && data.gmApprovedByUid.size() <= 128)) &&
+        (!('verifiedByUid' in data) || (data.verifiedByUid is string && data.verifiedByUid.size() <= 128)) &&
+        (!('decisionNotes' in data) || (data.decisionNotes is string && data.decisionNotes.size() <= 400)) &&
+        (!('suspiciousFlag' in data) || (data.suspiciousFlag is string && data.suspiciousFlag.size() <= 80)) &&
+        data.overBudget is bool &&
+        data.deviceId is string && data.deviceId.size() >= 2 && data.deviceId.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll(['txId', 'projectId', 'createdByUid', 'kind', 'pageNumber', 'sha256Hash', 'dataUrl', 'qualityScore', 'createdAt']) &&
+        data.keys().hasOnly(['txId', 'projectId', 'createdByUid', 'kind', 'pageNumber', 'sha256Hash', 'dataUrl', 'qualityScore', 'createdAt']) &&
+        isValidId(data.txId) &&
+        isValidId(data.projectId) &&
+        data.createdByUid == request.auth.uid &&
+        data.kind in ['faktur', 'barang'] &&
+        data.pageNumber is number && data.pageNumber >= 1 && data.pageNumber <= 10 &&
+        data.sha256Hash is string && data.sha256Hash.size() >= 16 && data.sha256Hash.size() <= 128 &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 350000 &&
+        data.qualityScore is number && data.qualityScore >= 0 && data.qualityScore <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCashTransfer(data) {
+      return data.keys().hasAll([
+        'refNumber', 'transferType', 'amount', 'sourceAccount', 'targetAccount',
+        'description', 'documentRef', 'createdByUid', 'createdByName', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'refNumber', 'transferType', 'projectId', 'projectName', 'amount',
+          'sourceAccount', 'targetAccount', 'description', 'documentRef',
+          'createdByUid', 'createdByName', 'createdAt'
+        ]) &&
+        data.refNumber is string && data.refNumber.size() >= 4 && data.refNumber.size() <= 40 && data.refNumber.matches('^[A-Z0-9\\-]+$') &&
+        data.transferType in ['saldo_awal_pusat', 'penerimaan_kas_pusat', 'penyaluran_ke_proyek', 'pengembalian_dari_proyek', 'pemindahan_antar_rekening'] &&
+        (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+        (!('projectName' in data) || (data.projectName is string && data.projectName.size() <= 160)) &&
+        data.amount is number && data.amount > 0 &&
+        data.sourceAccount is string && data.sourceAccount.size() >= 2 && data.sourceAccount.size() <= 80 &&
+        data.targetAccount is string && data.targetAccount.size() >= 2 && data.targetAccount.size() <= 80 &&
+        data.description is string && data.description.size() >= 3 && data.description.size() <= 300 &&
+        data.documentRef is string && data.documentRef.size() >= 2 && data.documentRef.size() <= 80 &&
+        data.createdByUid == request.auth.uid &&
+        data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCorrectionRequest(data) {
+      return data.keys().hasAll([
+        'originalTxId', 'originalTxNumber', 'projectId', 'adjustmentAmount',
+        'reason', 'supportingDocRef', 'requestedByUid', 'requestedByName',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'originalTxId', 'originalTxNumber', 'projectId', 'adjustmentAmount',
+          'reason', 'supportingDocRef', 'requestedByUid', 'requestedByName',
+          'status', 'approvedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.originalTxId) &&
+        data.originalTxNumber is string && data.originalTxNumber.size() >= 4 && data.originalTxNumber.size() <= 40 &&
+        isValidId(data.projectId) &&
+        data.adjustmentAmount is number && data.adjustmentAmount != 0 &&
+        data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 400 &&
+        data.supportingDocRef is string && data.supportingDocRef.size() >= 2 && data.supportingDocRef.size() <= 100 &&
+        data.requestedByUid is string && data.requestedByUid.size() >= 1 && data.requestedByUid.size() <= 128 &&
+        data.requestedByName is string && data.requestedByName.size() >= 2 && data.requestedByName.size() <= 100 &&
+        data.status in ['menunggu_persetujuan', 'disetujui_dibukukan', 'ditolak'] &&
+        (!('approvedByUid' in data) || (data.approvedByUid is string && data.approvedByUid.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'deviceId', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'beforeSummary', 'afterSummary', 'reason', 'deviceId', 'createdAt']) &&
+        data.actorUid == request.auth.uid &&
+        data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100 &&
+        data.actorRole is string && data.actorRole.size() >= 2 && data.actorRole.size() <= 40 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 50 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        (!('beforeSummary' in data) || (data.beforeSummary is string && data.beforeSummary.size() <= 400)) &&
+        (!('afterSummary' in data) || (data.afterSummary is string && data.afterSummary.size() <= 400)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 300)) &&
+        data.deviceId is string && data.deviceId.size() >= 2 && data.deviceId.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['code', 'name', 'accountCode', 'active', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'name', 'accountCode', 'active', 'updatedByUid', 'updatedAt']) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.accountCode is string && data.accountCode.size() >= 2 && data.accountCode.size() <= 32 &&
+        data.active is bool &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['targetUid', 'title', 'message', 'severity', 'entityType', 'entityId', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['targetUid', 'title', 'message', 'severity', 'entityType', 'entityId', 'read', 'createdAt']) &&
+        data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 360 &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 50 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. Users Directory (No PII) & Isolated Private Profile
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isHQStaff());
+      allow list: if isHQStaff();
+      allow create: if isValidId(userId) && isEmailVerified() && isValidUserDirectory(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isSuperAdmin() ||
+          (isOwner(userId) && incoming().role == 'field_officer' && incoming().assignedProjectIds.size() == 0 && incoming().active == true)
+        );
+      allow update: if isValidId(userId) && isSuperAdmin() && isValidUserDirectory(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedProjectIds', 'active', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/profile {
+        allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(userId) && isEmailVerified() &&
+          (isOwner(userId) || isSuperAdmin()) &&
+          isValidUserPrivateProfile(incoming()) &&
+          incoming().uid == userId &&
+          incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    // 2. Master Projects & Budgets
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (isHQStaff() || isAssignedToProject(projectId));
+      allow list: if isHQStaff() || (isEmailVerified() && hasUserDoc() && currentUserDoc().active == true && projectId in currentUserDoc().assignedProjectIds);
+      allow create: if isValidId(projectId) && isSuperAdmin() && isValidProject(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId) && isSuperAdmin() && isValidProject(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'location', 'clientAgency', 'contractNumber', 'contractValue',
+          'startDate', 'endDate', 'projectManagerUid', 'projectManagerName',
+          'budgetTotal', 'accountCode', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /budgets/{budgetId} {
+        allow get: if isValidId(projectId) && isValidId(budgetId) && (isHQStaff() || isAssignedToProject(projectId));
+        allow list: if isValidId(projectId) && (isHQStaff() || isAssignedToProject(projectId));
+        allow create: if isValidId(projectId) && isValidId(budgetId) && (isSuperAdmin() || isFinanceAdmin()) &&
+          isValidProjectBudget(incoming()) &&
+          incoming().projectId == projectId &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId) && isValidId(budgetId) && (isSuperAdmin() || isFinanceAdmin()) &&
+          isValidProjectBudget(incoming()) &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['categoryName', 'revisedBudget', 'revisionReason', 'updatedByUid', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // 3. Centralized Transactions (Strict RBAC, Thresholds, No Self-Approval, Immutable After Posting)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isHQStaff() || isAssignedToProject(existing().projectId));
+      allow list: if isHQStaff() || (isEmailVerified() && hasUserDoc() && currentUserDoc().active == true && resource.data.projectId in currentUserDoc().assignedProjectIds);
+
+      allow create: if isValidId(txId) && isEmailVerified() && isValidTransaction(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().proofStatus == 'menunggu' &&
+        (
+          (incoming().requiredApprovalLevel == 'finance_verification_only' && incoming().status == 'terkirim') ||
+          (incoming().requiredApprovalLevel in ['pm', 'pm_then_gm'] && incoming().status == 'menunggu_persetujuan_pm')
+        ) &&
+        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
+        (isHQStaff() || isAssignedToProject(incoming().projectId));
+
+      allow update: if isValidId(txId) && isEmailVerified() && isValidTransaction(incoming()) &&
+        existing().status != 'dibukukan' &&
+        existing().status != 'ditolak' &&
+        request.auth.uid != existing().createdByUid &&
+        incoming().txNumber == existing().txNumber &&
+        incoming().clientSubmissionId == existing().clientSubmissionId &&
+        incoming().projectId == existing().projectId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().totalAmount == existing().totalAmount &&
+        incoming().receiptHash == existing().receiptHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Project Manager Approval / Rejection
+          (
+            isProjectManager() &&
+            isAssignedToProject(existing().projectId) &&
+            existing().status == 'menunggu_persetujuan_pm' &&
+            incoming().pmApprovedByUid == request.auth.uid &&
+            (
+              (existing().requiredApprovalLevel == 'pm' && incoming().status in ['disetujui', 'ditolak']) ||
+              (existing().requiredApprovalLevel == 'pm_then_gm' && incoming().status in ['menunggu_persetujuan_gm', 'ditolak'])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pmApprovedByUid', 'decisionNotes', 'updatedAt'])
+          ) ||
+          // Action 2: General Manager Final Approval / Rejection (> Rp10.000.000 after PM)
+          (
+            isGeneralManager() &&
+            existing().status == 'menunggu_persetujuan_gm' &&
+            existing().requiredApprovalLevel == 'pm_then_gm' &&
+            incoming().gmApprovedByUid == request.auth.uid &&
+            incoming().status in ['disetujui', 'ditolak'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'gmApprovedByUid', 'decisionNotes', 'updatedAt'])
+          ) ||
+          // Action 3: Finance Admin Receipt Verification & Ledger Posting
+          (
+            isFinanceAdmin() &&
+            incoming().verifiedByUid == request.auth.uid &&
+            (
+              (existing().status == 'terkirim' && existing().requiredApprovalLevel == 'finance_verification_only' && incoming().status in ['diverifikasi', 'dibukukan', 'ditolak']) ||
+              (existing().status == 'disetujui' && incoming().status in ['diverifikasi', 'dibukukan', 'ditolak']) ||
+              (existing().status == 'diverifikasi' && incoming().status in ['dibukukan', 'ditolak'])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proofStatus', 'verifiedByUid', 'decisionNotes', 'suspiciousFlag', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(txId) && isValidId(attachmentId) && (isHQStaff() || isAssignedToProject(existing().projectId));
+        allow list: if isValidId(txId) && (isHQStaff() || (isEmailVerified() && hasUserDoc() && resource.data.projectId in currentUserDoc().assignedProjectIds));
+        allow create: if isValidId(txId) && isValidId(attachmentId) && isEmailVerified() &&
+          isValidAttachment(incoming()) &&
+          incoming().txId == txId &&
+          incoming().createdAt == request.time &&
+          (exists(/databases/$(database)/documents/transactions/$(txId)) || existsAfter(/databases/$(database)/documents/transactions/$(txId))) &&
+          (isHQStaff() || isAssignedToProject(incoming().projectId));
+        allow update, delete: if false;
+      }
+    }
+
+    // 4. Kas Pusat & Project Fund Transfers (Immutable)
+    match /cashTransfers/{transferId} {
+      allow get: if isValidId(transferId) && (isHQStaff() || (isProjectManager() && isAssignedToProject(existing().projectId)));
+      allow list: if isHQStaff() || (isProjectManager() && hasUserDoc() && resource.data.projectId in currentUserDoc().assignedProjectIds);
+      allow create: if isValidId(transferId) && (isFinanceAdmin() || isSuperAdmin()) &&
+        isValidCashTransfer(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 5. Formal Correction / Reversal Requests
+    match /correctionRequests/{correctionId} {
+      allow get: if isValidId(correctionId) && (isHQStaff() || (isProjectManager() && isAssignedToProject(existing().projectId)));
+      allow list: if isHQStaff() || (isProjectManager() && hasUserDoc() && resource.data.projectId in currentUserDoc().assignedProjectIds);
+      allow create: if isValidId(correctionId) && (isFinanceAdmin() || isProjectManager()) &&
+        isValidCorrectionRequest(incoming()) &&
+        incoming().requestedByUid == request.auth.uid &&
+        incoming().status == 'menunggu_persetujuan' &&
+        exists(/databases/$(database)/documents/transactions/$(incoming().originalTxId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(correctionId) && (isGeneralManager() || isSuperAdmin()) &&
+        isValidCorrectionRequest(incoming()) &&
+        existing().status == 'menunggu_persetujuan' &&
+        request.auth.uid != existing().requestedByUid &&
+        incoming().originalTxId == existing().originalTxId &&
+        incoming().requestedByUid == existing().requestedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().approvedByUid == request.auth.uid &&
+        incoming().status in ['disetujui_dibukukan', 'ditolak'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 6. Append-Only Immutable Audit Trail
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isHQStaff();
+      allow list: if isHQStaff();
+      allow create: if isValidId(logId) && isEmailVerified() &&
+        isValidAuditLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 7. Expense Categories Master
+    match /categories/{categoryId} {
+      allow get, list: if isEmailVerified();
+      allow create, update: if isValidId(categoryId) && isSuperAdmin() &&
+        isValidCategory(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 8. Actionable User Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (isOwner(existing().targetUid) || isHQStaff());
+      allow list: if isEmailVerified() && resource.data.targetUid == request.auth.uid;
+      allow create: if isValidId(notifId) && isEmailVerified() &&
+        isValidNotification(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(notifId) && isEmailVerified() &&
+        isOwner(existing().targetUid) &&
+        isValidNotification(incoming()) &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+  }
+}

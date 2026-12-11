@@ -1,0 +1,11 @@
+{
+  "name": "AP Project Finance Control — PT Alas Putra",
+  "description": "Sistem pengendalian keuangan proyek terpusat, kas pusat, persetujuan berjenjang, bukti kamera & GPS, pembukuan, dan audit trail PT Alas Putra Banda Aceh.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
